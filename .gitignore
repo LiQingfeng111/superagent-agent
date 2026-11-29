@@ -1,0 +1,21 @@
+# Experiment records, weights and secrets are not part of this repository.
+/runs/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+models/
+artifacts/
+outputs/
+*.npy
+*.npz
+*.pkl
+*.joblib
+*.pt
+*.pth
+*.safetensors
+*.log
