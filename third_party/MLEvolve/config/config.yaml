@@ -36,8 +36,8 @@ exec:
 agent:
 
   # --- Basic run params ---
-  steps: 500
-  time_limit: 43200          # 12h
+  steps: 1000
+  time_limit: 86400          # 12h
   initial_drafts: 3
   seed: 42
   data_preview: True
@@ -76,7 +76,7 @@ agent:
   # would otherwise be refused once this cap was reached, which is exactly
   # when the final fusion matters most. Keeps a large finite value so a
   # pathological loop still terminates.
-  max_fusion_drafts: 100
+  max_fusion_drafts: 2
 
   # --- Global memory ---
   use_global_memory: True

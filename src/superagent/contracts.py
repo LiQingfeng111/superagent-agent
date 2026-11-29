@@ -95,15 +95,47 @@ RUNTIME CAPABILITIES AND MODELLING PRACTICE.
     a large encoder on CPU does not fit the per-process limit, and it converts a
     fixed tool into millions of parameters the training rows cannot support.
 
-    CONVERT ONCE AND CACHE. Encoding dominates the cost. Convert every UNIQUE
-    input exactly once, persist the result, and reuse it across folds and across
-    candidate steps. Note that augmentation conflicts with caching: augmented
-    inputs cannot reuse a cache keyed by the original file. Decide up front which
-    regime you are in. Measure one pass over the training set before committing.
+    CONVERT ONCE, TO DISK, OUTSIDE THE FOLDS. Encoding dominates the cost, and
+    doing it in the wrong place turns a 3-minute job into an hour.
+
+    Three rules, in order of how much they matter:
+
+    1. Convert the WHOLE training set once, before any cross-validation split,
+       and write the vectors to a file under --model. An in-memory dict is not
+       enough: cross-validation loops that rebuild the featuriser per fold pay
+       the full cost once per fold. Measured on a text-pair task: a candidate
+       caching only in memory spent the entire 3600 s process limit and was
+       discarded with no score, while the same task with a disk cache finished
+       in 33-49 minutes and scored.
+
+    2. Key the cache by the normalised input text (a hash of the cleaned
+       string), not by row index, so duplicate inputs cost nothing and predict
+       reuses what train already computed.
+
+    3. Budget the pass before you commit. One forward pass over the whole
+       training set divided by your per-item throughput gives the floor for any
+       plan that touches every row; multiply by the fold count if you skip rule
+       1. If that floor approaches the process limit, reduce the FOLD COUNT —
+       the encoder is the part that buys accuracy, folds only stabilise the
+       estimate. Keep the encoder; cut the evaluation expense.
+
+    Augmentation conflicts with caching: augmented inputs cannot reuse a cache
+    keyed by the original file. Decide up front which regime you are in, and
+    keep the encoder frozen either way.
 
     If a model cannot be loaded or does not accept your input, fail loudly and
     change approach. Never continue with zero-filled or random placeholder
     features: that yields a plausible score from noise and hides the failure.
+
+    WHEN AN OPTIONAL COMPONENT FAILS, DEGRADE AND KEEP THE SCORE, BUT CHECK YOUR
+    OWN API CALLS FIRST. A member that raises on a wrong keyword argument is a
+    bug in your code, not a reason to abandon the plan silently: measured, one
+    candidate lost its neural ensemble member to
+    `binary_cross_entropy_with_logits(label_smoothing=...)`, which that call
+    does not accept, and finished with a weaker single model. Verify the
+    signature you call against the installed version before wiring it into a
+    pipeline, and if a member still fails, say so in the log with the exception
+    type rather than swallowing it.
 
 (B) SIZE THE MODEL TO THE DATA, COUNTING TOKENS.
     For any model whose parameters are LEARNED FROM SCRATCH, keep
