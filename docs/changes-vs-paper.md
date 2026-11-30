@@ -107,6 +107,28 @@ coupon（纯表格）的候选**全部没有**加载编码器——按数据形�
 
 ---
 
+## 四点五、修改：生成池与执行池分离（`engine/scheduler.py`）
+
+**问题**：`ThreadPoolExecutor(max_workers=parallel_search_num)` 只有 3 个 worker，
+而每个 worker 执行 `step()` 时会把「生成代码 → 送沙箱训练」整段阻塞。
+3 个 worker 全卡在长训练里，就没有 worker 去接手新通过代码审查的节点。
+
+**实测**：一次 24 小时运行里，supervisor 日志停在
+`Node ... passed code review without changes` 共 **101 分钟**，
+主进程 CPU 降到 **0.8%**，期间零模型调用、花费完全不变，
+但 5 个沙箱进程仍在满负荷跑（最久 3 小时）。
+杀掉两个超 2.5 小时的沙箱后，**任务立刻恢复**（花费 7.67→9.17 元，候选 18→20）。
+
+**做法**：生成留在原 pool（保持 `parallel_search_num` 的搜索宽度语义不变），
+延迟执行另开一个 pool（`max_executors`，默认同值）。
+这样长训练只占执行槽位，永远不会阻塞生成。
+
+**为什么不直接加大 `parallel_search_num`**：那个参数是**搜索宽度**的语义
+（同时探索几条分支），不是并发度。为了不卡住而调大它，会改变算法行为，
+违反「保留上游机制」的约束。分离池只改调度实现，不动搜索语义。
+
+---
+
 ## 五、修改：diff 补丁回归守卫（`agents/coder/diff_coder/apply.py`）
 
 **问题**：`SEARCH/REPLACE` 补丁部分应用时会留下冲突标记，直接污染代码。

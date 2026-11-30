@@ -12,9 +12,16 @@ logger = logging.getLogger("MLEvolve")
 
 
 def run_search(agent, execute, checkpoint, should_stop=lambda: False, stagger_seconds=10,
-               max_workers=None):
+               max_workers=None, max_executors=None):
     total = agent.acfg.steps
     workers = max_workers or agent.scfg.parallel_search_num
+    # Generation and execution are separated on purpose. A worker that blocks on
+    # a multi-hour candidate run cannot accept a newly generated node, and with
+    # only parallel_search_num workers the whole search stalls while sandboxes
+    # are still busy (observed: 101 minutes of idle supervisor with five live
+    # sandboxes and zero model calls). Generation stays in this pool; deferred
+    # execution gets its own, so a long run never occupies a generation slot.
+    executors = max_executors or agent.scfg.parallel_search_num
     pending = []
     for _ in range(min(agent.acfg.initial_drafts, total)):
         if should_stop():
@@ -29,11 +36,12 @@ def run_search(agent, execute, checkpoint, should_stop=lambda: False, stagger_se
     futures = set()
     completed = len(agent.journal) - 1
     executor = ThreadPoolExecutor(max_workers=workers)
+    exec_pool = ThreadPoolExecutor(max_workers=executors)
     try:
         for node in pending:
             if should_stop():
                 break
-            futures.add(executor.submit(agent.execute_deferred_node, node, execute))
+            futures.add(exec_pool.submit(agent.execute_deferred_node, node, execute))
             if stagger_seconds and node is not pending[-1]:
                 time.sleep(stagger_seconds)
 
@@ -64,4 +72,5 @@ def run_search(agent, execute, checkpoint, should_stop=lambda: False, stagger_se
         raise
     finally:
         executor.shutdown(wait=True, cancel_futures=True)
+        exec_pool.shutdown(wait=True, cancel_futures=True)
         checkpoint(agent)

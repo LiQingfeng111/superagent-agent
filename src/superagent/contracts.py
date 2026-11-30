@@ -123,6 +123,17 @@ RUNTIME CAPABILITIES AND MODELLING PRACTICE.
     keyed by the original file. Decide up front which regime you are in, and
     keep the encoder frozen either way.
 
+    CHECK THE COLUMN LIST BEFORE GUESSING ITS TYPES. The schema file names the
+    columns; a separate modality hint tells you what the task is. Do not
+    re-derive the modality from the data and then reject the columns you were
+    given: measured, one candidate read the two text columns correctly, ran its
+    own type detector over them, found nothing, and raised
+    'Expected at least two text columns ... found []; columns=[...]' eight
+    seconds into training. Trust the declared column names; if a detector you
+    wrote disagrees with the schema, the detector is wrong. Make a detector
+    return the columns it was told about rather than an empty list, and assert
+    the result is non-empty before building features.
+
     If a model cannot be loaded or does not accept your input, fail loudly and
     change approach. Never continue with zero-filled or random placeholder
     features: that yields a plausible score from noise and hides the failure.
