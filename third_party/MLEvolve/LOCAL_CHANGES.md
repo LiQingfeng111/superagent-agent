@@ -21,7 +21,7 @@
 | `engine/execution.py` | 接入可信执行结果，允许合法的零 accuracy 结果 |
 | `llm/__init__.py` | 显式 transport 接入统一 API/计费网关，传播受控停止信号 |
 | `agents/coldstart_families.py` | **新增**：冷启动时由模型提出 3–6 个方法族，并行分支去重分配（`MAX_FAMILIES=6`、`MIN_FAMILIES=3`），避免所有分支从同一方案起步 |
-| `engine/scheduler.py` | 生成池与执行池分离：长候选训练不再占用生成 worker 槽位（实测原先会导致 supervisor 空等 101 分钟、零调用） |
+| `engine/scheduler.py` | 生成与执行分离：`step()` 一律以 `execute_immediately=False` 调用，沙箱执行移入独立单线程池；搜索宽度只看生成、总预算含在途执行（实测原先会让 supervisor 空等 101 分钟、零调用，且 steps=6 超发到 11 个候选） |
 | `agents/draft_agent.py` | 为草稿生成路径传递课程环境与实现协议；按 `coldstart_families` 给并行草稿分配互不相同的方法族 |
 | `agents/debug_agent.py` | 为调试路径传递课程环境与实现协议 |
 | `agents/improve_agent.py` | 为改进路径传递课程环境与实现协议 |

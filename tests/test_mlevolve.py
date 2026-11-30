@@ -211,11 +211,21 @@ class MLEvolveTests(unittest.TestCase):
         self.assertEqual(options["reasoning_effort"], "high")
 
     def test_two_phase_parallel_scheduler(self):
+        """Drafts are generated first, then execution and search interleave.
+
+        Execution is serial by design (max_executors defaults to 1) and must
+        never happen inline in a generation worker; that inline call is exactly
+        what starved the supervisor in a real run.
+        """
         from engine.scheduler import run_search
         events, lock = [], threading.Lock()
         active = 0
         peak = 0
         journal = [object()]
+
+        class Node:
+            def __init__(self):
+                self.pending_execution = False
 
         def deferred(node, execute):
             nonlocal active, peak
@@ -227,12 +237,15 @@ class MLEvolveTests(unittest.TestCase):
             with lock:
                 active -= 1
                 journal.append(node)
+            node.pending_execution = False
             return node
 
         def step(parent, execute, execute_immediately=True):
             if not execute_immediately:
                 events.append("draft")
-                return types.SimpleNamespace(pending_execution=True)
+                node = Node()
+                node.pending_execution = True
+                return node
             return deferred(parent, execute)
 
         agent = types.SimpleNamespace(acfg=types.SimpleNamespace(steps=6, initial_drafts=3),
@@ -241,8 +254,7 @@ class MLEvolveTests(unittest.TestCase):
                                       step=step, execute_deferred_node=deferred)
         self.assertEqual(run_search(agent, None, lambda a: None, stagger_seconds=0), 6)
         self.assertEqual(events[:3], ["draft"] * 3)
-        self.assertGreater(peak, 1)
-        self.assertLessEqual(peak, 3)
+        self.assertEqual(peak, 1)
 
     def test_scheduler_retries_failed_task_and_counts_journal_nodes(self):
         from engine.scheduler import run_search
@@ -644,6 +656,116 @@ class ZDiffPatchGuardTests(unittest.TestCase):
         guard = self._guard()
         self.assertFalse(guard("")[0])
         self.assertFalse(guard("   \n\n ")[0])
+
+
+class SchedulerSeparationTests(unittest.TestCase):
+    """Generation and sandbox execution must not share a worker budget.
+
+    Observed failure this guards against: the supervisor idled for 101 minutes
+    with five live sandboxes, 0.8% CPU and zero model calls. Cause was
+    agent.step() being invoked with execute_immediately=True, so the sandbox run
+    happened inline in the generation worker and pinned every worker slot.
+    """
+
+    class _Journal(list):
+        pass
+
+    def _agent(self, steps=6):
+        journal = self._Journal([None])
+
+        class Acfg:
+            pass
+        class Scfg:
+            parallel_search_num = 3
+
+        acfg = Acfg()
+        acfg.steps = steps
+        acfg.initial_drafts = 2
+        agent = types.SimpleNamespace(
+            acfg=acfg, scfg=Scfg(), journal=journal,
+            gen_count=0, exec_count=0,
+            peak_gen=0, peak_exec=0, _cur_gen=0, _cur_exec=0,
+            inline_execution=0, _lock=threading.Lock())
+
+        class Node:
+            def __init__(self, n):
+                self.id = str(n)
+                self.code = "x = 1"
+                self.metric = None
+                self.is_buggy = False
+                self.parent = None
+                self.pending_execution = False
+
+        def step(parent, execute, execute_immediately=True):
+            with agent._lock:
+                agent._cur_gen += 1
+                agent.peak_gen = max(agent.peak_gen, agent._cur_gen)
+            time.sleep(0.05)
+            with agent._lock:
+                agent._cur_gen -= 1
+                agent.gen_count += 1
+                n = agent.gen_count
+            node = Node(n)
+            if not execute_immediately:
+                # Correct path: return immediately, execution is queued.
+                node.pending_execution = True
+                return node
+            # Upstream default path: execution happens inside this worker.
+            with agent._lock:
+                agent.inline_execution += 1
+            execute_deferred_node(node, execute)
+            return node
+
+        def execute_deferred_node(node, execute):
+            with agent._lock:
+                agent._cur_exec += 1
+                agent.peak_exec = max(agent.peak_exec, agent._cur_exec)
+            time.sleep(0.3)
+            with agent._lock:
+                agent._cur_exec -= 1
+                agent.exec_count += 1
+            node.pending_execution = False
+            journal.append(node)
+            return node
+
+        agent.step = step
+        agent.execute_deferred_node = execute_deferred_node
+        return agent
+
+    def test_execution_never_runs_inside_generation_worker(self):
+        from engine.scheduler import run_search
+        agent = self._agent()
+        run_search(agent, lambda n: None, lambda a: None,
+                   stagger_seconds=0, max_executors=1)
+        self.assertEqual(agent.inline_execution, 0,
+                         "step() must be called with execute_immediately=False")
+
+    def test_sandbox_execution_runs_serially(self):
+        from engine.scheduler import run_search
+        agent = self._agent()
+        run_search(agent, lambda n: None, lambda a: None,
+                   stagger_seconds=0, max_executors=1)
+        self.assertEqual(agent.peak_exec, 1,
+                         "execution pool must stay serial")
+
+    def test_generation_stays_free_while_sandbox_is_busy(self):
+        from engine.scheduler import run_search
+        agent = self._agent()
+        run_search(agent, lambda n: None, lambda a: None,
+                   stagger_seconds=0, max_executors=1)
+        self.assertGreaterEqual(
+            agent.peak_gen, 2,
+            "generation must keep running while a sandbox run is in flight")
+        self.assertEqual(agent.gen_count, agent.exec_count,
+                         "every generated node must reach execution")
+
+    def test_all_steps_are_produced(self):
+        from engine.scheduler import run_search
+        agent = self._agent(steps=6)
+        completed = run_search(agent, lambda n: None, lambda a: None,
+                               stagger_seconds=0, max_executors=1)
+        self.assertEqual(completed, 6)
+        self.assertEqual(agent.gen_count, 6)
 
 
 if __name__ == "__main__":
