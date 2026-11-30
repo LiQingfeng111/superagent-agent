@@ -1,0 +1,28 @@
+# Task profile example: text-pair preference classification.
+#
+# Two text columns per row; the label says which one is preferred. This is the
+# shape where a sentence encoder earns its cost, and where the difference of the
+# two embeddings usually carries more signal than either vector alone.
+
+name: text-pair-example
+format: csv
+modality: text_pair
+
+feature_columns:
+  - text_a
+  - text_b
+
+label_column: label
+
+train_features: train.csv
+train_labels: train.csv
+val_features: val.csv
+val_labels: val.csv
+test_features: test.csv
+test_labels: test.csv
+
+description: |
+  Pairwise preference classification. Each row holds two short texts in
+  columns text_a and text_b, and a binary label: 1 means text_a is
+  preferred, 0 means text_b is. Predict the label for unseen pairs.
+  The metric is accuracy.

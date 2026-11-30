@@ -112,6 +112,48 @@ export SUPERAGENT_BASE_URL="https://<your gateway>/v1"
 export DSH_HF_CACHE="$HOME/.cache/huggingface"   # 默认就是这个
 ```
 
+### 任务格式
+
+任务用一个 YAML 描述数据位置、列定义和指标。`configs/tasks/` 有三个可运行示例，
+分别对应三种数据形态：`tabular-example.yaml`、`text-pair-example.yaml`、
+`image-example.yaml`。
+
+```yaml
+name: tabular-example
+format: csv              # csv | image_csv | categorical_npy
+modality: tabular        # tabular | text_pair | image
+
+feature_columns:         # 模型看到的全部列，不能包含 label_column
+  - feature_0
+  - feature_1
+label_column: label
+
+train_features: train.csv    # 相对 --data-root，必须是其子路径
+train_labels: train.csv
+val_features: val.csv
+val_labels: val.csv
+test_features: test.csv      # 搜索期间不打开
+test_labels: test.csv
+
+description: |
+  Binary classification. ... The metric is accuracy.
+```
+
+| 字段 | 说明 |
+|---|---|
+| `format` | `csv`（每 split 一个 CSV）、`image_csv`（含图片路径列）、`categorical_npy`（特征和标签分开的 npy） |
+| `modality` | 声明输入类型。候选提示词据此判断要不要编码器 |
+| `image_columns` | 仅 `image_csv` 需要：指出哪些列是文件路径，supervisor 会把图片复制进 run 目录并改写成沙箱相对路径 |
+| `description` | 给候选模型的自由文本。描述任务和指标，**不要写解法** |
+
+**数据隔离是强制的**：所有路径必须落在 `--data-root` 内（`load_split` 会检查
+`is_relative_to`），否则直接报错。搜索期间只读 train 和 val，
+`test_*` 到冻结后才打开；验证标签写入 `run/private/validation_labels.npy`，
+不进入候选可见目录。
+
+三个示例都可用合成数据直接跑通数据准备（`prepare_development`），
+输出 schema、features.csv、labels.csv 和隔离的验证标签。
+
 ### 跑一次
 
 ```bash

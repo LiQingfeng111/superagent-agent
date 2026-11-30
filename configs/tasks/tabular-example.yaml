@@ -1,0 +1,39 @@
+# Task profile example: tabular binary classification.
+#
+# Paths are relative to --data-root and must stay inside it.
+# The agent reads only train/val here; test_* is never opened during search.
+
+name: tabular-example
+
+# How load_split reads each split. One of: csv, image_csv, categorical_npy
+format: csv
+
+# Declared input kind. The candidate prompt uses this to decide whether an
+# encoder applies: tabular needs none, text takes a sentence encoder,
+# image takes a vision backbone.
+modality: tabular
+
+# Every feature column, in the order the model should see them.
+# Must be unique and must not contain label_column.
+feature_columns:
+  - feature_0
+  - feature_1
+  - feature_2
+
+# The target column.
+label_column: label
+
+# Split files. train_ and val_ are used by the search.
+# test_ is used only for the final scoring pass after a candidate is frozen.
+train_features: train.csv
+train_labels: train.csv
+val_features: val.csv
+val_labels: val.csv
+test_features: test.csv
+test_labels: test.csv
+
+# Free-text description shown to the candidate model. Describe the task and the
+# metric, not the solution. No dataset name is matched anywhere in the code.
+description: |
+  Binary classification. Each row has three numeric features and one
+  binary label. Predict the label. The metric is accuracy.

@@ -1,0 +1,35 @@
+# Task profile example: image classification from a path column.
+#
+# format must be image_csv so the supervisor copies each image into the run
+# directory and rewrites the path. Candidates then read sandbox-relative paths.
+#
+# A path column is the only column the candidate may treat as an image; every
+# other feature column is passed through unchanged.
+
+name: image-example
+format: image_csv
+modality: image
+
+# feature_columns lists everything the model sees, including the image column.
+feature_columns:
+  - image_path
+  - width
+  - height
+
+# image_columns marks which of the above hold file paths.
+image_columns:
+  - image_path
+
+label_column: label
+
+train_features: train.csv
+train_labels: train.csv
+val_features: val.csv
+val_labels: val.csv
+test_features: test.csv
+test_labels: test.csv
+
+description: |
+  Image classification. Each row has an image file, named in image_path, and
+  its pixel dimensions. Predict the integer class label. The metric is
+  accuracy.
