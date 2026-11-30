@@ -103,14 +103,76 @@ export SUPERAGENT_BASE_URL="https://<your gateway>/v1"
 
 密钥只走环境变量，不写入任何参数、日志或候选代码。
 
-### 预训练权重（可选）
+### 预训练权重（**强烈建议放**）
 
-候选可以读本地 HuggingFace 缓存，沙箱**只读**挂载到 `/hf-cache`。
-不放也能量：候选会退回到不用编码器的方案，只是文本/图像任务效果会差。
+沙箱**只读**挂载本地 HuggingFace 缓存到 `/hf-cache`。缓存里有什么，候选才能用什么；
+**缓存为空时提示词会明确告诉候选「不要加载任何预训练模型」**，它会退回纯词法特征
+（TF-IDF、字符串统计）。文本和图像任务上这要掉一大截分。
+
+**这不是可选项。** 同一批文本对数据上的实测：
+
+| 候选用的方案 | 验证准确率 |
+|---|---|
+| 冻结 bge 编码器 + 分类头 | **0.7309 / 0.7149 / 0.6819** |
+| 不用编码器（纯词法特征） | **0.6553 / 0.6191** |
+
+**差 7.6 个百分点。** 不放权重跑出来接近 0.59 是正常的——不是 agent 坏了，
+是它没有可用的工具。纯表格任务不用编码器，不受影响。
+
+#### 怎么准备
+
+跑之前先下载，任选一种：
 
 ```bash
-export DSH_HF_CACHE="$HOME/.cache/huggingface"   # 默认就是这个
+# 方式一：huggingface-cli
+pip install -U "huggingface_hub[cli]"
+huggingface-cli download BAAI/bge-base-en-v1.5
+huggingface-cli download google/siglip-base-patch16-224
+huggingface-cli download facebook/dinov2-large
+
+# 方式二：Python
+python - <<'PY'
+from huggingface_hub import snapshot_download
+for repo in ("BAAI/bge-base-en-v1.5",
+             "google/siglip-base-patch16-224",
+             "facebook/dinov2-large"):
+    print(repo, snapshot_download(repo))
+PY
 ```
+
+默认落在 `~/.cache/huggingface`，`_pretrained_cache()` 会自动找到它。
+放在别处则指定：
+
+```bash
+export DSH_HF_CACHE=/path/to/huggingface
+```
+
+#### 确认挂载成功
+
+跑之前看一眼提示词里会列出的清单：
+
+```bash
+python - <<'PY'
+from superagent.mlevolve_adapter import CourseIntegration
+print(CourseIntegration({"modality": "x"}, None, {})._pretrained_inventory())
+PY
+```
+
+有输出说明挂载生效，形如
+`BAAI/bge-base-en-v1.5 [text, 768-d, 438MB weights]; ...`。
+输出 `None mounted. Do NOT attempt to load any pretrained model` 就是没找到缓存。
+
+#### 该下哪几个
+
+按任务形态选，不必全下：
+
+| 数据形态 | 下这个 |
+|---|---|
+| 纯表格（数值/类别列） | **一个都不用** |
+| 文本、文本对 | `BAAI/bge-base-en-v1.5`（438 MB） |
+| 图像 | `google/siglip-base-patch16-224`（813 MB）或 `facebook/dinov2-large`（1218 MB） |
+
+清单是运行时扫描缓存目录生成的，不是硬编码——换一批权重，提示词自动跟着变。
 
 ### 任务格式
 

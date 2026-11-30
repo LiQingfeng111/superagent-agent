@@ -23,7 +23,6 @@ from pathlib import Path
 # sandbox keeps working exactly as before.
 HF_CACHE_CANDIDATES = (
     "~/.cache/huggingface",
-    "/home/qli867/.cache/huggingface",
 )
 
 
